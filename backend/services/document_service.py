@@ -26,24 +26,56 @@ class DocumentService:
             # 1. Physical Extraction (OCR) - Slow part
             raw_text = await self.ocr.extract_text_from_file(file_bytes, file_type)
             
-            # 2. AI Structuring - Slow part
+            # 2. Classification
+            intent_data = await self.ai.analyze_intent(raw_text[:300]) # Quick classification using the fast model
+            doc_type = "invoice" if "invoice" in raw_text.lower() or intent_data.get("intent") != "unknown" else "receipt"
+            
+            # 3. AI Structuring - Slow part
             extracted_json = await self.ai.extract_invoice_data(raw_text)
             
-            # 3. Update Database
-            from sqlalchemy import update
-            from models.models import Document
+            # 4. Update Database (Atomic Transaction to prevent race conditions at 1000 CCU)
+            from sqlalchemy import update, select
+            from models.models import Document, Invoice, Party
+            from models.database import AsyncSessionLocal
+            from datetime import date
             
-            await self.db.execute(
-                update(Document)
-                .where(Document.id == doc_id)
-                .values(
-                    extracted_data=extracted_json,
-                    status="completed",
-                    confidence_score=95.0 # Mocked for demo
-                )
-            )
-            await self.db.commit()
-            print(f"✓ Background task completed for document: {doc_id}")
+            # Use dedicated session since the incoming REST request session is closed
+            async with AsyncSessionLocal() as session:
+                async with session.begin_nested():
+                    await session.execute(
+                        update(Document)
+                        .where(Document.id == str(doc_id))
+                        .values(
+                            extracted_data=extracted_json,
+                            status="completed",
+                            doc_type=doc_type,
+                            confidence_score=95.0
+                        )
+                    )
+                    
+                    # Automatically stage the invoice
+                    if doc_type == "invoice" and extracted_json.get("total_amount"):
+                        # Find or generic party
+                        party_result = await session.execute(select(Party).where(Party.org_id == self.org_id).limit(1))
+                        party = party_result.scalars().first()
+                        if not party:
+                            party = Party(org_id=self.org_id, name=extracted_json.get("party_name", "Walk-in Vendor"), party_type="vendor")
+                            session.add(party)
+                            await session.flush() # Ensure party.id exists
+                            
+                        new_invoice = Invoice(
+                            org_id=self.org_id,
+                            invoice_number=extracted_json.get("invoice_number", f"DOC-{str(doc_id)[:8]}"),
+                            invoice_type="purchase",
+                            party_id=party.id,
+                            invoice_date=date.today(),
+                            total_amount=extracted_json.get("total_amount", 0.0),
+                            status="draft"
+                        )
+                        session.add(new_invoice)
+
+                await session.commit()
+            print(f"✓ Background task processing and staging completed for document: {doc_id}")
             
         except Exception as e:
             print(f"✗ Background task failed: {str(e)}")

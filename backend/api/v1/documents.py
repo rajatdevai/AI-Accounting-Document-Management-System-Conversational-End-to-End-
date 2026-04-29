@@ -18,9 +18,13 @@ async def upload_document(
     file_bytes = await file.read()
     
     # 2. Register document in DB (Status: processing)
+    # Using explicit strings for SQLite compatibility
+    doc_id = str(uuid.uuid4())
+    default_org_id = "02130000-0000-0000-0000-000000000000"
+    
     new_doc = Document(
-        id=uuid.uuid4(),
-        org_id=uuid.UUID("02130000-0000-0000-0000-000000000000"), # Mock UID
+        id=doc_id,
+        org_id=default_org_id, 
         filename=file.filename,
         status="processing"
     )
@@ -28,10 +32,10 @@ async def upload_document(
     await db.commit()
 
     # 3. Trigger Background 'Worker'
-    doc_service = DocumentService(db, new_doc.org_id)
+    doc_service = DocumentService(None, default_org_id) # Session created locally inside task to prevent 'session closed' issues
     background_tasks.add_task(
         doc_service.process_document_background, 
-        new_doc.id, 
+        doc_id, 
         file_bytes, 
         file.content_type
     )

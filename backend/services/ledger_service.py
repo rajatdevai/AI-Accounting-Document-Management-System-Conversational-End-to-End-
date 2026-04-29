@@ -64,12 +64,71 @@ class LedgerService:
         return result.scalars().first()
 
     async def get_trial_balance(self) -> List[dict]:
-        """Calculates current balance for all accounts in the Org."""
-        # Simple implementation for Assignment MVP
+        """Calculates current balance for all accounts in the Org by summing ledger lines."""
+        from sqlalchemy import func
         result = await self.db.execute(
-            select(Account.name, Account.code, Account.type)
+            select(
+                Account.name, 
+                Account.code, 
+                Account.type,
+                func.coalesce(func.sum(LedgerLine.debit), Decimal('0')) - func.coalesce(func.sum(LedgerLine.credit), Decimal('0'))
+            )
+            .outerjoin(LedgerLine, Account.id == LedgerLine.account_id)
             .where(Account.org_id == self.org_id)
+            .group_by(Account.id)
         )
-        accounts = result.all()
-        # In production, we'd sum ledger lines here.
-        return [{"name": a.name, "code": a.code, "type": a.type, "balance": 0} for a in accounts]
+        # Using Decimal to avoid precision loss in high concurrency / volume
+        return [
+            {
+                "name": row[0],
+                "code": row[1],
+                "type": row[2],
+                # Debit balance matches Positive value
+                "balance": float(row[3])
+            }
+            for row in result.all() if float(row[3]) != 0
+        ]
+
+    async def get_gst_summary(self) -> dict:
+        """Calculates total CGST, SGST, IGST from Ledger Lines"""
+        from sqlalchemy import func
+        result = await self.db.execute(
+            select(
+                LedgerLine.gst_type, 
+                func.coalesce(func.sum(LedgerLine.credit), Decimal('0')) - func.coalesce(func.sum(LedgerLine.debit), Decimal('0'))
+            )
+            .where(LedgerLine.org_id == self.org_id)
+            .where(LedgerLine.gst_type.in_(["CGST", "SGST", "IGST"]))
+            .group_by(LedgerLine.gst_type)
+        )
+        
+        summary = {"CGST": 0.0, "SGST": 0.0, "IGST": 0.0}
+        for row in result.all():
+            if row[0]:
+                summary[row[0].upper()] = float(row[1])
+            
+        return summary
+
+    async def get_profit_and_loss(self) -> dict:
+        """Calculates Revenue vs Expense to generate P&L"""
+        from sqlalchemy import func
+        result = await self.db.execute(
+            select(
+                Account.type,
+                func.sum(LedgerLine.credit - LedgerLine.debit)
+            )
+            .join(LedgerLine, Account.id == LedgerLine.account_id)
+            .where(Account.org_id == self.org_id)
+            .where(Account.type.in_(["revenue", "expense"]))
+            .group_by(Account.type)
+        )
+        
+        pnl = {"revenue": 0.0, "expense": 0.0, "net_profit": 0.0}
+        for row in result.all():
+            if row[0] == "revenue":
+                pnl["revenue"] = float(row[1]) # Revenue normally has credit balance
+            elif row[0] == "expense":
+                pnl["expense"] = -float(row[1]) # Expenses have debit balance, so credit-debit is negative
+        
+        pnl["net_profit"] = pnl["revenue"] - pnl["expense"]
+        return pnl

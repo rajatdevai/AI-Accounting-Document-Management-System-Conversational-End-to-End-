@@ -3,8 +3,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from models.database import engine, Base
 from api.v1.chat import router as chat_router
 from api.v1.documents import router as doc_router
+from api.v1.dashboard import router as dashboard_router
 
-app = FastAPI(title="FinAI Accounting System")
+app = FastAPI(title="Datavibe Accounting System")
 
 # CORS Setup
 app.add_middleware(
@@ -27,6 +28,7 @@ async def health_check():
 # Include routers
 app.include_router(chat_router, prefix="/api/v1/chat", tags=["Chat"])
 app.include_router(doc_router, prefix="/api/v1/documents", tags=["Documents"])
+app.include_router(dashboard_router, prefix="/api/v1/dashboard", tags=["Dashboard"])
 
 if __name__ == "__main__":
     import uvicorn

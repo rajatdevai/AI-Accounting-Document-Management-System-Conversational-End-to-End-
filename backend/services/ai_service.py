@@ -10,9 +10,14 @@ class OllamaService:
         self.main_model = os.getenv("OLLAMA_MAIN_MODEL", "llama3.2:latest")
         self.fast_model = os.getenv("OLLAMA_FAST_MODEL", "llama3.2:latest")
 
-    async def classify_intent(self, user_message: str) -> str:
-        """Uses the local model for fast intent classification."""
-        prompt = f"Classify this accounting query into ONE word: [invoice, balance, tax, help, unknown]. Query: {user_message}"
+    async def analyze_intent(self, user_message: str) -> Dict[str, Any]:
+        """Uses the local model for fast intent classification and entity extraction."""
+        prompt = """Analyze this accounting query. Return JSON strictly in this format:
+{
+    "intent": "query_balance" | "query_unpaid_invoices" | "mark_invoice_paid" | "query_tax" | "query_tasks" | "unknown",
+    "entities": {"invoice_number": "...", "party_name": "..."}
+}
+Query: """ + user_message
         
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
@@ -20,13 +25,14 @@ class OllamaService:
                     "model": self.fast_model,
                     "prompt": prompt,
                     "stream": False,
-                    "options": {"temperature": 0.1, "num_predict": 10}
+                    "format": "json",
+                    "options": {"temperature": 0.0, "num_predict": 100}
                 })
                 result = response.json()
-                return result.get("response", "unknown").strip().lower()
+                return json.loads(result.get("response", "{}"))
         except Exception as e:
             print(f"Ollama Intent Error: {e}")
-            return "unknown"
+            return {"intent": "unknown", "entities": {}}
 
     async def generate_stream_response(
         self, 

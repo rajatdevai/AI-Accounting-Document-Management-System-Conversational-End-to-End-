@@ -1,6 +1,6 @@
-# FinAI: Conversational AI Accounting for Indian SMBs
+# Axiom: Conversational AI Accounting for Indian SMBs
 
-FinAI is a production-grade, multi-tenant accounting and document management system. It leverages local Large Language Models (Gemma 3) to provide a conversational interface for GST/TDS compliance, double-entry bookkeeping, and automated financial document extraction.
+Axiom is a production-grade, multi-tenant accounting and document management system. It leverages local Large Language Models (Gemma 3) to provide a conversational interface for GST/TDS compliance, double-entry bookkeeping, and automated financial document extraction.
 
 ## 🚀 Key Features
 

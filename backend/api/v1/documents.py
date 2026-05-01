@@ -32,7 +32,8 @@ async def upload_document(
     await db.commit()
 
     # 3. Trigger Background 'Worker'
-    doc_service = DocumentService(None, default_org_id) # Session created locally inside task to prevent 'session closed' issues
+    # We pass default_org_id as a string; services handle both or convert as needed.
+    doc_service = DocumentService(None, default_org_id) 
     background_tasks.add_task(
         doc_service.process_document_background, 
         doc_id, 

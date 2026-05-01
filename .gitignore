@@ -34,3 +34,12 @@ desktop.ini
 .idea/
 *.swp
 *.swo
+
+# Interview Prep & Test Scripts
+INTERVIEW_GUIDE.md
+DEEP_DIVE_TECHNICAL_EXPLANATION.md
+FULL_CODEBASE_WALKTHROUGH.md
+verify_fix.py
+comprehensive_test.py
+*_log.txt
+hello.txt

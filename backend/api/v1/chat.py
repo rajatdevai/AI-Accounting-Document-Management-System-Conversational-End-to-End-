@@ -77,18 +77,18 @@ async def chat(
             action_context = f"Pending Tasks DB Result: {tasks_str if tasks_str else 'No pending tasks found.'}"
 
             
-        elif intent == "query_tax":
-            from services.ledger_service import LedgerService
-            ls = LedgerService(db, uuid.UUID("02130000-0000-0000-0000-000000000000"))
-            gst = await ls.get_gst_summary()
-            gst_str = ", ".join([f"{k}: Rs{v}" for k, v in gst.items()])
-            action_context = f"GST Summary DB Result: {gst_str}"
-            
         elif intent == "query_pnl":
             from services.ledger_service import LedgerService
             ls = LedgerService(db, uuid.UUID("02130000-0000-0000-0000-000000000000"))
             pnl = await ls.get_profit_and_loss()
             action_context = f"P&L Report DB Result: Revenue: ₹{pnl['revenue']}, Expense: ₹{pnl['expense']}, Net Profit: ₹{pnl['net_profit']}"
+
+        # 5. Global Context Enrichment (Fresh Document Awareness)
+        from models.models import Document
+        proc_result = await db.execute(select(Document).where(Document.status == "processing"))
+        proc_docs = proc_result.scalars().all()
+        if proc_docs:
+            action_context += f"\nNote: {len(proc_docs)} documents are currently being processed in background: {', '.join([d.filename for d in proc_docs])}"
 
             
     except Exception as e:

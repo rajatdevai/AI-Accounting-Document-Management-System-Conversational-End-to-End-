@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from services.storage_service import StorageService
 from services.ocr_service import OCRService
 from services.ai_service import OllamaService
+from services.ledger_service import LedgerService
 from models.models import Document
 from uuid import UUID
 
@@ -73,6 +74,13 @@ class DocumentService:
                             status="draft"
                         )
                         session.add(new_invoice)
+                        await session.flush() # Get invoice.id
+
+                        # 5. Automatically post to Ledger
+                        ledger = LedgerService(session, self.org_id)
+                        await ledger.create_ledger_entries_for_invoice(new_invoice.id)
+                        
+                        print(f"✓ Automatically posted Invoice {new_invoice.invoice_number} to Ledger")
 
                 await session.commit()
             print(f"✓ Background task processing and staging completed for document: {doc_id}")

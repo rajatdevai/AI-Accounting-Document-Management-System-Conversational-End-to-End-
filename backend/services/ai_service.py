@@ -66,8 +66,24 @@ Query: """ + user_message
             yield f"Error connecting to AI: {str(e)}. Please make sure Ollama is running."
 
     async def extract_invoice_data(self, ocr_text: str) -> Dict[str, Any]:
-        """Extracts structured data from raw OCR text."""
-        prompt = f"Extract JSON: {ocr_text}. Required: invoice_number, party_name, total_amount."
+        """
+        Extracts structured data from raw OCR text using the main AI model.
+        Includes self-correction instructions for the LLM.
+        """
+        prompt = f"""Extract high-precision accounting data from this raw OCR text. 
+Return ONLY a valid JSON object. If a field is missing, use null or 0.
+
+Required Fields:
+- invoice_number (string)
+- party_name (string)
+- total_amount (number)
+- currency (string, default "INR")
+- tax_amount (number)
+
+OCR TEXT:
+{ocr_text}
+
+JSON RESPONSE:"""
         
         try:
             async with httpx.AsyncClient(timeout=60.0) as client:
@@ -75,8 +91,24 @@ Query: """ + user_message
                     "model": self.main_model,
                     "prompt": prompt,
                     "stream": False,
-                    "format": "json"
+                    "format": "json",
+                     "options": {"temperature": 0.1}
                 })
-                return json.loads(response.json()["response"])
+                
+                resp_json = response.json()
+                raw_resp = resp_json.get("response", "{}")
+                data = json.loads(raw_resp)
+                
+                # Basic validation/normalization
+                if not data.get("total_amount"):
+                    data["total_amount"] = 0.0
+                else:
+                    try:
+                        data["total_amount"] = float(data["total_amount"])
+                    except:
+                        data["total_amount"] = 0.0
+                        
+                return data
         except Exception as e:
-            return {"error": "Failed to extract data"}
+            print(f"Extraction Error: {e}")
+            return {"error": "Failed to extract data", "total_amount": 0.0}

@@ -132,3 +132,54 @@ class LedgerService:
         
         pnl["net_profit"] = pnl["revenue"] - pnl["expense"]
         return pnl
+
+    async def create_ledger_entries_for_invoice(self, invoice_id: str) -> Optional[LedgerEntry]:
+        """
+        Automatically generates double-entry records for a purchase invoice.
+        Debit: Office Expenses (4000)
+        Credit: Accounts Payable (2000)
+        """
+        # 1. Fetch Invoice
+        result = await self.db.execute(select(Invoice).where(Invoice.id == invoice_id))
+        invoice = result.scalars().first()
+        if not invoice:
+            return None
+
+        # 2. Get Accounts
+        ap_account = await self.get_account_by_code("2000")
+        expense_account = await self.get_account_by_code("4000")
+        
+        if not ap_account or not expense_account:
+            # Fallback if accounts don't exist (though they should)
+            return None
+
+        # 3. Create Lines
+        lines = [
+            {
+                "account_id": expense_account.id,
+                "debit": invoice.total_amount,
+                "credit": 0,
+                "party_id": invoice.party_id
+            },
+            {
+                "account_id": ap_account.id,
+                "debit": 0,
+                "credit": invoice.total_amount,
+                "party_id": invoice.party_id
+            }
+        ]
+
+        # 4. Post
+        entry = await self.post_transaction(
+            entry_date=invoice.invoice_date,
+            description=f"Auto-generated entry for Invoice {invoice.invoice_number}",
+            lines=lines,
+            reference_number=invoice.invoice_number,
+            entry_type="purchase"
+        )
+        
+        # 5. Link Entry to Invoice
+        invoice.ledger_entry_id = entry.id
+        await self.db.commit()
+        
+        return entry
